@@ -78,13 +78,14 @@ jobs:
           chmod +x "$RUNNER_TEMP/granary/bin/granary-upload"
           echo "$RUNNER_TEMP/granary/bin" >> "$GITHUB_PATH"
 
-      # Builds and verifies the same .crate cargo publish would have uploaded,
-      # into the workspace's target/package/. Packaging this one crate needs no
-      # registry configured.
+      # Packs the same .crate cargo publish would have uploaded, into the
+      # workspace's target/package/. --no-verify skips the build, so this job
+      # compiles no dependency. The test job has already built this commit.
+      # Packaging this one crate needs no registry configured.
       - name: Package tokio
         run: |
           cd tokio
-          cargo package --allow-dirty
+          cargo package --allow-dirty --no-verify
 
       # Reads the job's ID token itself (id-token: write above); the crate's
       # name and version come from the .crate file. If this step fails, re-run
