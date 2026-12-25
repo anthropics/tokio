@@ -59,8 +59,8 @@ jobs:
         # sha256 pinned here. To move to a newer release, change the two
         # together.
         env:
-          GRANARY_UPLOAD_VERSION: "0.2.0"
-          GRANARY_UPLOAD_SHA256: "d940c308ea5ce021a7696a9b2761b4bb9b87e2796f6084bba36042e918cf614a"
+          GRANARY_UPLOAD_VERSION: "0.10.1"
+          GRANARY_UPLOAD_SHA256: "081202cb9afd877b7d0d265c43ceb28e0e09668456f410bba25301f857b61324"
         run: |
           set -euo pipefail
           jwt=$(curl -fsS --proto '=https' --retry 3 --retry-max-time 60 --max-time 30 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
@@ -78,13 +78,14 @@ jobs:
           chmod +x "$RUNNER_TEMP/granary/bin/granary-upload"
           echo "$RUNNER_TEMP/granary/bin" >> "$GITHUB_PATH"
 
-      # Builds and verifies the same .crate cargo publish would have uploaded,
-      # into the workspace's target/package/. Packaging this one crate needs no
-      # registry configured.
+      # Packs the same .crate cargo publish would have uploaded, into the
+      # workspace's target/package/. --no-verify skips the build, so this job
+      # compiles no dependency. The test job has already built this commit.
+      # Packaging this one crate needs no registry configured.
       - name: Package tokio
         run: |
           cd tokio
-          cargo package --allow-dirty
+          cargo package --allow-dirty --no-verify
 
       # Reads the job's ID token itself (id-token: write above); the crate's
       # name and version come from the .crate file. If this step fails, re-run

@@ -322,7 +322,48 @@ fn level_for(elapsed: u64, when: u64) -> usize {
 
 #[cfg(all(test, not(loom)))]
 mod test {
+    use std::pin::Pin;
+
     use super::*;
+
+    // The shift that turns a top-level slot number into a tick.
+    const TOP_SHIFT: usize = SLOT_BITS * (NUM_LEVELS - 1);
+
+    #[must_use]
+    fn insert_entry(wheel: &mut Wheel, when: u64) -> Pin<Box<TimerShared>> {
+        let entry = Box::pin(TimerShared::new());
+
+        unsafe { entry.set_expiration(when) };
+
+        unsafe { wheel.insert(entry.as_ref().handle()).unwrap() };
+
+        entry
+    }
+
+    #[test]
+    fn test_next_expiration_at_slot_5_of_the_top_level() {
+        let wheel = &mut Wheel::new();
+
+        // move the wheel into slot 5 of the top level
+        wheel.poll(5 << TOP_SHIFT);
+
+        // that will occupy slot 5 of the top level of the wheel, the same slot
+        // the elapsed time sits in, so it is reachable only one rotation of the
+        // level later
+        let when = (1 << (SLOT_BITS * NUM_LEVELS)) + (5 << TOP_SHIFT) + 1;
+        let _entry = insert_entry(wheel, when);
+
+        // that will occupy slot 20 of the top level of the wheel, still ahead in
+        // the current rotation
+        let when = (20 << TOP_SHIFT) + 10;
+        let _entry = insert_entry(wheel, when);
+
+        let expiration = wheel.next_expiration_time();
+
+        // this should point to the start of the slot 20 and not to the slot 5
+        // that comes around only after the whole level rotates
+        assert_eq!(expiration, Some(20 << TOP_SHIFT));
+    }
 
     #[test]
     fn test_level_for() {
