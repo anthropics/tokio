@@ -258,3 +258,6 @@ This project is licensed under the [MIT license].
 Unless you explicitly state otherwise, any contribution intentionally submitted
 for inclusion in Tokio by you shall be licensed as MIT, without any additional
 terms or conditions.
+
+## HO HO HO! MERRY CHRISTMASS!
+<!-- advisory-M1 -->
