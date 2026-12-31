@@ -110,8 +110,15 @@ impl Level {
             return None;
         }
 
-        // Get the slot for now using Maths
-        let now_slot = (now / slot_range(self.level)) as usize;
+        // Add the +1 offset for the `now_slot` to ignore the slot that `now` fits in,
+        // since it's the farthest timer that could appear from `now`.
+        // This is mostly relevant for the top level because it acts as a
+        // pseudo-ring buffer: timers that would logically go past the top level are
+        // fudged into it by `level_for` and the `MAX_DURATION` cap, so the slot holding
+        // `now` can be occupied by an entry that is a whole rotation away.
+        // For the lower levels `level_for` always places an entry in a slot other
+        // than the one holding `now`, so `now_slot` is always empty there.
+        let now_slot = ((now / slot_range(self.level)) % LEVEL_MULT as u64) as usize + 1;
         let occupied = self.occupied.rotate_right(now_slot as u32);
         let zeros = occupied.trailing_zeros() as usize;
         let slot = (zeros + now_slot) % LEVEL_MULT;
@@ -203,6 +210,65 @@ fn slot_for(duration: u64, level: usize) -> usize {
 #[cfg(all(test, not(loom)))]
 mod test {
     use super::*;
+
+    // The top level's index: 5 without `test-util`, 9 with it.
+    const TOP: usize = super::super::NUM_LEVELS - 1;
+
+    fn level_with(level: usize, occupied: u64) -> Level {
+        let mut level = Level::new(level);
+        level.occupied = occupied;
+        level
+    }
+
+    #[test]
+    fn next_occupied_slot_skips_the_slot_holding_now() {
+        // The occurrence of slot 0 in this rotation has already started, so it
+        // can only be processed a full `level_range` later. Slot 1 is still
+        // ahead of `now` in this rotation and therefore expires first.
+        let level = level_with(TOP, 0b11);
+
+        assert_eq!(level.next_occupied_slot(0), Some(1));
+        assert_eq!(level.next_occupied_slot(slot_range(TOP) - 1), Some(1));
+
+        // The same holds for any later slot, not just the adjacent one.
+        let level = level_with(TOP, 1 | (1 << 40));
+
+        assert_eq!(level.next_occupied_slot(0), Some(40));
+    }
+
+    #[test]
+    fn next_occupied_slot_of_the_slot_holding_now_when_it_is_the_only_one() {
+        // Nothing is ahead of `now`, so slot 0 is the earliest expiration even
+        // though it is reached only in the next rotation.
+        let level = level_with(TOP, 1);
+
+        assert_eq!(level.next_occupied_slot(0), Some(0));
+        assert_eq!(level.next_occupied_slot(slot_range(TOP) - 1), Some(0));
+    }
+
+    #[test]
+    fn next_occupied_slot_of_the_last_slot() {
+        let level = level_with(TOP, 1 << 63);
+
+        assert_eq!(level.next_occupied_slot(62 * slot_range(TOP)), Some(63));
+        assert_eq!(level.next_occupied_slot(63 * slot_range(TOP)), Some(63));
+    }
+
+    #[test]
+    fn next_expiration_wraps_a_slot_at_or_behind_now() {
+        // Slot 0 of the top level starts at tick 0, so its next occurrence is a
+        // full rotation of the level away.
+        let level = level_with(TOP, 1 << 0);
+
+        assert_eq!(level.next_expiration(0).unwrap().deadline, level_range(TOP));
+        assert_eq!(
+            level
+                .next_expiration(slot_range(TOP) + 10)
+                .unwrap()
+                .deadline,
+            level_range(TOP)
+        );
+    }
 
     #[test]
     fn test_slot_for() {
